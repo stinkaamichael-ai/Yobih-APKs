@@ -1,14 +1,5 @@
 {
   "donationPhone": "07XX XXX XXX",
-  "apps": [
-    {
-      "id": "sample-app-1",
-      "name": "Sample App",
-      "version": "1.0.0",
-      "category": "Tools",
-      "description": "Replace this entry with your GitHub Release APK link.",
-      "icon": "",
-      "downloadUrl": "https://github.com/stinkaamichael-ai/Yobih-APKs/releases/latest"
-    }
-  ]
+  "popupApkUrl": "https://github.com/stinkaamichael-ai/Yobih-APKs/releases/latest/download/Yobih-APKs.apk",
+  "apps": []
 }
