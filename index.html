@@ -771,7 +771,6 @@
 
   <script>
     // ==================== DATA & STATE ====================
-    const ADMIN_PASSWORD = "Walker140120";
     const MAX_ICON_BYTES = 600 * 1024;
     let isAdmin = false;
     let toastTimer = null;
@@ -1196,15 +1195,8 @@
     }
 
     function loginAdmin() {
-      const input = document.getElementById("adminPassword");
-      if (input.value === ADMIN_PASSWORD) {
-        isAdmin = true;
-        input.value = "";
-        showToast("Logged in as Admin.", "success");
-        syncAdminView();
-      } else {
-        showToast("Incorrect password.", "error");
-      }
+      showToast("Admin access is disabled on the public website.", "error");
+      document.getElementById("adminPassword").value = "";
     }
 
     function logoutAdmin() {
@@ -1409,24 +1401,6 @@
       `).join("");
     }
 
-    // ==================== SECRET ADMIN ROUTE ====================
-    const ADMIN_PATH = "/Walker140120";
-
-    function checkSecretAdminRoute() {
-      const path = window.location.pathname.replace(/\/+$/, "");
-      const hash = window.location.hash.replace(/\/+$/, "");
-      if (
-        path.endsWith("/Walker140120") ||
-        hash === "#/Walker140120" ||
-        hash === "#Walker140120" ||
-        path.endsWith(ADMIN_PATH)
-      ) {
-        showPage("admin");
-      }
-    }
-
-    window.addEventListener("hashchange", checkSecretAdminRoute);
-
     // ==================== INIT ====================
     (async function initStore() {
       document.getElementById("donationPhone").textContent = getPhone();
@@ -1435,7 +1409,6 @@
         await getApkFileFromDb(app.id);
       }
       renderApps();
-      checkSecretAdminRoute();
     })();
   </script>
 </body>
