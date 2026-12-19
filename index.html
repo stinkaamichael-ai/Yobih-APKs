@@ -6,7 +6,7 @@
   <meta name="google-site-verification" content="DmkOIJy9HtYpx-DsR0QcLX-JNgefke4m0yCilhTzL5U" />
   <meta name="description" content="Yobih APKs: download original and modded Android APKs from GitHub Releases." />
   <meta name="keywords" content="Yobih APKs, Android APKs, free apps, modded apps" />
-  <meta name="build" content="2026-12-18.2" />
+  <meta name="build" content="2026-12-18.7" />
   <meta name="theme-color" content="#0f0f13" />
   <title>Yobih APKs</title>
   <script type="application/ld+json">
@@ -157,10 +157,17 @@
         <div class="field"><label for="fName">App name *</label><input id="fName" autocomplete="off" /></div>
         <div class="field"><label for="fVersion">Version</label><input id="fVersion" placeholder="1.0.0" autocomplete="off" /></div>
         <div class="field"><label for="fCategory">Category</label><input id="fCategory" placeholder="Tools" autocomplete="off" /></div>
-        <div class="field"><label for="fUrl">APK URL (https) *</label><input id="fUrl" type="url" placeholder="https://github.com/stinkaamichael-ai/Yobih-APKs/releases/download/v1.0/app.apk" autocomplete="off" /></div>
+        <div class="field"><label for="fFile">APK file from your phone (max 50 MB; bigger files: use a Release link below)</label><input id="fFile" type="file" accept=".apk,application/vnd.android.package-archive" /></div>
+        <div class="field"><label for="fUrl">Or an existing APK URL (https)</label><input id="fUrl" type="text" inputmode="url" placeholder="https://..." autocomplete="off" /></div>
         <div class="field"><label for="fDesc">Description</label><textarea id="fDesc" rows="3"></textarea></div>
-        <button class="btn btn-primary" id="addBtn" type="button">Add app</button>
+        <div class="field"><label for="fToken">GitHub token (needed to publish; kept in memory only, never saved)</label><input id="fToken" type="password" autocomplete="off" /></div>
+        <div class="row">
+          <button class="btn btn-primary" id="uploadBtn" type="button">Upload APK &amp; publish</button>
+          <button class="btn btn-outline" id="addBtn" type="button">Add URL to preview</button>
+          <button class="btn btn-outline" id="publishBtn" type="button">Publish catalog</button>
+        </div>
         <div class="error" id="formError" role="alert"></div>
+        <div class="meta" id="uploadStatus" role="status"></div>
       </div>
 
       <div class="panel">
@@ -184,7 +191,7 @@
     </section>
   </main>
 
-  <footer>&copy; 2026 Yobih APKs &middot; build <span id="buildId"></span></footer>
+  <footer>&copy; 2026 Yobih APKs &middot; build <span id="buildId">2026-12-18.7</span> &middot; script: <span id="jsState">not running</span></footer>
 
   <div class="sheet" id="sheet" role="dialog" aria-labelledby="sheetTitle">
     <div class="sheet-box">
@@ -198,6 +205,15 @@
   </div>
   <div id="toast" role="status"></div>
 
+  <noscript><div style="background:#ff6b6b;color:#000;padding:.6rem 1rem;font:14px sans-serif">JavaScript is turned off, so the catalog cannot load.</div></noscript>
+  <script>
+    window.addEventListener("error", function (e) {
+      var d = document.createElement("div");
+      d.style.cssText = "background:#ff6b6b;color:#000;padding:.6rem 1rem;font:14px sans-serif;position:relative;z-index:999";
+      d.textContent = "Script error: " + e.message + " (line " + e.lineno + ")";
+      (document.body || document.documentElement).insertBefore(d, (document.body || document.documentElement).firstChild);
+    });
+  </script>
   <script>
     const ADMIN_HASH = "#Walker140120";
     const RELEASES_FALLBACK = "https://github.com/stinkaamichael-ai/Yobih-APKs/releases";
@@ -205,6 +221,7 @@
 
     let catalog = { donationPhone: "07XX XXX XXX", popupApkUrl: "", apps: [] };
     let activeCategory = "";
+    let catalogLoaded = false;
 
     /* ---------- helpers ---------- */
     function esc(v) {
@@ -215,7 +232,9 @@
     function isHttps(u) {
       try { return new URL(String(u || "").trim()).protocol === "https:"; } catch (_) { return false; }
     }
-    function safeUrl(u) { return isHttps(u) ? String(u).trim() : ""; }
+    function isLocalApk(u) { return /^apks\/[A-Za-z0-9._-]+\.apk$/.test(String(u || "").trim()); }
+    function isApkUrl(u) { return isHttps(u) || isLocalApk(u); }
+    function safeUrl(u) { return isApkUrl(u) ? String(u).trim() : ""; }
     function toast(msg) {
       const t = $("toast"); t.textContent = msg; t.style.display = "block";
       clearTimeout(toast._t); toast._t = setTimeout(() => { t.style.display = "none"; }, 2200);
@@ -247,6 +266,7 @@
 
     /* ---------- installer sheet ---------- */
     function setupSheet() {
+      if (/YobihAPKsApp/.test(navigator.userAgent)) return; // already inside the app
       $("sheetBtn").href = safeUrl(catalog.popupApkUrl) || RELEASES_FALLBACK;
       let dismissed = false;
       try { dismissed = sessionStorage.getItem("yobihSheetDismissed") === "1"; } catch (_) {}
@@ -285,7 +305,9 @@
       $("appsGrid").innerHTML = list.length ? list.map((a) => {
         const url = safeUrl(a.downloadUrl);
         const btn = url
-          ? `<a class="btn btn-primary" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Download APK</a>`
+          ? (isLocalApk(url)
+              ? `<a class="btn btn-primary" href="${esc(url)}" download>Download APK</a>`
+              : `<a class="btn btn-primary" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Download APK</a>`)
           : `<a class="btn btn-primary" href="#" aria-disabled="true" tabindex="-1">Unavailable</a>`;
         return `<article class="app-card">
           <h3>${esc(a.name || "Untitled")}</h3>
@@ -321,8 +343,8 @@
       updateJson();
     }
     function clearAdmin() {
-      ["fName", "fVersion", "fCategory", "fUrl", "fDesc"].forEach((id) => { $(id).value = ""; });
-      $("formError").textContent = "";
+      ["fName", "fVersion", "fCategory", "fUrl", "fDesc", "fFile"].forEach((id) => { $(id).value = ""; });
+      $("formError").textContent = ""; $("uploadStatus").textContent = "";
     }
     $("fPhone").addEventListener("input", updateJson);
     $("fPopup").addEventListener("input", updateJson);
@@ -335,7 +357,7 @@
       const name = $("fName").value.trim();
       const url = $("fUrl").value.trim();
       if (!name) { $("formError").textContent = "Enter an app name."; return; }
-      if (!isHttps(url)) { $("formError").textContent = "Enter a valid APK URL that starts with https://"; return; }
+      if (!isApkUrl(url)) { $("formError").textContent = "Enter a valid APK URL that starts with https://"; return; }
       $("formError").textContent = "";
       catalog.apps.unshift({
         id: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-" + Date.now(),
@@ -361,12 +383,110 @@
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
 
+    /* ---------- publish to GitHub (token required; nothing stored) ---------- */
+    const OWNER = "stinkaamichael-ai", REPO = "Yobih-APKs", BRANCH = "main";
+    const API = `https://api.github.com/repos/${OWNER}/${REPO}/contents/`;
+    const MAX_APK = 50 * 1024 * 1024;
+
+    function ghHeaders() {
+      return { Authorization: "Bearer " + $("fToken").value.trim(), Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
+    }
+    async function ghError(r) {
+      let m = "HTTP " + r.status;
+      try { m = (await r.json()).message || m; } catch (_) {}
+      if (r.status === 401 || r.status === 403) m += " (check the token: repo access and Contents read/write)";
+      return new Error(m);
+    }
+    async function ghSha(path) {
+      const r = await fetch(API + path + "?ref=" + BRANCH, { headers: ghHeaders(), cache: "no-store" });
+      if (r.status === 404) return null;
+      if (!r.ok) throw await ghError(r);
+      return (await r.json()).sha;
+    }
+    async function ghPut(path, b64, message) {
+      const body = { message, content: b64, branch: BRANCH };
+      const sha = await ghSha(path);
+      if (sha) body.sha = sha;
+      const r = await fetch(API + path, { method: "PUT", headers: Object.assign({ "Content-Type": "application/json" }, ghHeaders()), body: JSON.stringify(body) });
+      if (!r.ok) throw await ghError(r);
+    }
+    function fileToB64(file) {
+      return new Promise((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(String(fr.result).split(",")[1] || "");
+        fr.onerror = () => reject(new Error("Could not read the file"));
+        fr.readAsDataURL(file);
+      });
+    }
+    function textToB64(t) { return btoa(unescape(encodeURIComponent(t))); }
+    function setBusy(b) { ["uploadBtn", "addBtn", "publishBtn"].forEach((id) => { $(id).disabled = b; }); }
+    function needToken() {
+      if ($("fToken").value.trim()) return true;
+      $("formError").textContent = "Paste your GitHub token first."; return false;
+    }
+    async function publishCatalog(message) {
+      if (!catalogLoaded) throw new Error("apps.json did not load, so publishing is blocked to avoid overwriting it. Refresh the page and try again.");
+      updateJson();
+      await ghPut("apps.json", textToB64($("jsonOut").value + "\n"), message);
+    }
+
+    $("uploadBtn").addEventListener("click", async () => {
+      const name = $("fName").value.trim();
+      const file = $("fFile").files[0];
+      $("formError").textContent = "";
+      if (!name) { $("formError").textContent = "Enter an app name."; return; }
+      if (!file) { $("formError").textContent = "Choose an APK file."; return; }
+      if (!/\.apk$/i.test(file.name)) { $("formError").textContent = "The file must be an .apk."; return; }
+      if (file.size > MAX_APK) { $("formError").textContent = "Over 50 MB: attach it to a GitHub Release, paste its link in the URL field, then tap Add URL to preview and Publish catalog."; return; }
+      if (!needToken()) return;
+      setBusy(true);
+      try {
+        const version = $("fVersion").value.trim() || "1.0.0";
+        const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "app";
+        const fileName = slug + "-" + version.replace(/[^A-Za-z0-9.]+/g, "-") + ".apk";
+        $("uploadStatus").textContent = "Uploading APK...";
+        await ghPut("apks/" + fileName, await fileToB64(file), "Add " + fileName);
+        catalog.apps.unshift({
+          id: slug + "-" + Date.now(), name, version,
+          category: $("fCategory").value.trim() || "Tools",
+          description: $("fDesc").value.trim(),
+          downloadUrl: "apks/" + fileName
+        });
+        $("uploadStatus").textContent = "Publishing catalog...";
+        await publishCatalog("Add " + name);
+        clearAdmin(); renderAdmin(); refreshAll();
+        $("uploadStatus").textContent = "Published. The live site updates in about a minute.";
+      } catch (e) {
+        $("uploadStatus").textContent = "";
+        $("formError").textContent = "Failed: " + e.message;
+      } finally { setBusy(false); }
+    });
+
+    $("publishBtn").addEventListener("click", async () => {
+      $("formError").textContent = "";
+      if (!needToken()) return;
+      setBusy(true);
+      try {
+        $("uploadStatus").textContent = "Publishing catalog...";
+        await publishCatalog("Update apps.json");
+        $("uploadStatus").textContent = "Published. The live site updates in about a minute.";
+      } catch (e) {
+        $("uploadStatus").textContent = "";
+        $("formError").textContent = "Failed: " + e.message;
+      } finally { setBusy(false); }
+    });
+
     /* ---------- boot ---------- */
     async function loadCatalog() {
       try {
         const res = await fetch("./apps.json", { cache: "no-store" });
-        if (res.ok) catalog = normalize(await res.json());
+        if (res.ok) { catalog = normalize(await res.json()); catalogLoaded = true; }
       } catch (_) { /* keep defaults */ }
       refreshAll(); setupSheet(); route();
     }
-    $("buildId").textContent = do
+    $("jsState").textContent = "ok";
+    route();
+    loadCatalog();
+  </script>
+</body>
+</html>
