@@ -6,7 +6,7 @@
   <meta name="google-site-verification" content="DmkOIJy9HtYpx-DsR0QcLX-JNgefke4m0yCilhTzL5U" />
   <meta name="description" content="Yobih APKs: download original and modded Android APKs from GitHub Releases." />
   <meta name="keywords" content="Yobih APKs, Android APKs, free apps, modded apps" />
-  <meta name="build" content="2026-12-18.7" />
+  <meta name="build" content="2026-12-18.8" />
   <meta name="theme-color" content="#0f0f13" />
   <title>Yobih APKs</title>
   <script type="application/ld+json">
@@ -160,11 +160,12 @@
         <div class="field"><label for="fFile">APK file from your phone (max 50 MB; bigger files: use a Release link below)</label><input id="fFile" type="file" accept=".apk,application/vnd.android.package-archive" /></div>
         <div class="field"><label for="fUrl">Or an existing APK URL (https)</label><input id="fUrl" type="text" inputmode="url" placeholder="https://..." autocomplete="off" /></div>
         <div class="field"><label for="fDesc">Description</label><textarea id="fDesc" rows="3"></textarea></div>
-        <div class="field"><label for="fToken">GitHub token (needed to publish; kept in memory only, never saved)</label><input id="fToken" type="password" autocomplete="off" /></div>
+        <div class="field"><label for="fToken">GitHub token (needed to publish; kept in memory only, never saved)</label><input id="fToken" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" /></div>
         <div class="row">
           <button class="btn btn-primary" id="uploadBtn" type="button">Upload APK &amp; publish</button>
           <button class="btn btn-outline" id="addBtn" type="button">Add URL to preview</button>
           <button class="btn btn-outline" id="publishBtn" type="button">Publish catalog</button>
+          <button class="btn btn-outline" id="testBtn" type="button">Test token</button>
         </div>
         <div class="error" id="formError" role="alert"></div>
         <div class="meta" id="uploadStatus" role="status"></div>
@@ -191,7 +192,7 @@
     </section>
   </main>
 
-  <footer>&copy; 2026 Yobih APKs &middot; build <span id="buildId">2026-12-18.7</span> &middot; script: <span id="jsState">not running</span></footer>
+  <footer>&copy; 2026 Yobih APKs &middot; build <span id="buildId">2026-12-18.8</span> &middot; script: <span id="jsState">not running</span></footer>
 
   <div class="sheet" id="sheet" role="dialog" aria-labelledby="sheetTitle">
     <div class="sheet-box">
@@ -388,8 +389,11 @@
     const API = `https://api.github.com/repos/${OWNER}/${REPO}/contents/`;
     const MAX_APK = 50 * 1024 * 1024;
 
+    function cleanToken() {
+      return $("fToken").value.replace(/^\s*(bearer|token)\s+/i, "").replace(/[^\x21-\x7E]/g, "");
+    }
     function ghHeaders() {
-      return { Authorization: "Bearer " + $("fToken").value.trim(), Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
+      return { Authorization: "Bearer " + cleanToken(), Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
     }
     async function ghError(r) {
       let m = "HTTP " + r.status;
@@ -419,9 +423,9 @@
       });
     }
     function textToB64(t) { return btoa(unescape(encodeURIComponent(t))); }
-    function setBusy(b) { ["uploadBtn", "addBtn", "publishBtn"].forEach((id) => { $(id).disabled = b; }); }
+    function setBusy(b) { ["uploadBtn", "addBtn", "publishBtn", "testBtn"].forEach((id) => { $(id).disabled = b; }); }
     function needToken() {
-      if ($("fToken").value.trim()) return true;
+      if (cleanToken()) return true;
       $("formError").textContent = "Paste your GitHub token first."; return false;
     }
     async function publishCatalog(message) {
@@ -459,6 +463,31 @@
       } catch (e) {
         $("uploadStatus").textContent = "";
         $("formError").textContent = "Failed: " + e.message;
+      } finally { setBusy(false); }
+    });
+
+    $("testBtn").addEventListener("click", async () => {
+      $("formError").textContent = ""; $("uploadStatus").textContent = "";
+      if (!needToken()) return;
+      const t = cleanToken();
+      const shape = t.length + " characters, starts with " + t.slice(0, 11) + "...";
+      setBusy(true);
+      try {
+        const r = await fetch("https://api.github.com/repos/" + OWNER + "/" + REPO, { headers: ghHeaders(), cache: "no-store" });
+        if (r.status === 200) {
+          const j = await r.json();
+          const push = j.permissions && j.permissions.push;
+          if (push === false) $("formError").textContent = "Token works but cannot write to " + REPO + ". Set Contents to Read and write. (" + shape + ")";
+          else $("uploadStatus").textContent = "Token works for " + REPO + ". (" + shape + ")";
+        } else if (r.status === 401) {
+          $("formError").textContent = "GitHub says this token is invalid: it is wrong, incomplete, expired or revoked. Make a new one and copy it with the copy icon. (" + shape + ")";
+        } else if (r.status === 404 || r.status === 403) {
+          $("formError").textContent = "Token is valid but cannot see " + REPO + ". Choose Only select repositories > " + REPO + " when creating it. (" + shape + ")";
+        } else {
+          $("formError").textContent = "Unexpected reply: HTTP " + r.status + ". (" + shape + ")";
+        }
+      } catch (e) {
+        $("formError").textContent = "Could not reach GitHub: " + e.message;
       } finally { setBusy(false); }
     });
 
