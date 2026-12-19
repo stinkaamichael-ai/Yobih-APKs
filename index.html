@@ -6,7 +6,7 @@
   <meta name="google-site-verification" content="DmkOIJy9HtYpx-DsR0QcLX-JNgefke4m0yCilhTzL5U" />
   <meta name="description" content="Yobih APKs: download original and modded Android APKs from GitHub Releases." />
   <meta name="keywords" content="Yobih APKs, Android APKs, free apps, modded apps" />
-  <meta name="build" content="2026-12-18.9" />
+  <meta name="build" content="2026-12-18.10" />
   <meta name="theme-color" content="#0f0f13" />
   <title>Yobih APKs</title>
   <script type="application/ld+json">
@@ -65,6 +65,12 @@
 
     .grid { display: grid; grid-template-columns: 1fr; gap: 1rem; }
     .app-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.1rem; display: flex; flex-direction: column; gap: .7rem; }
+    .app-head { display: flex; gap: .8rem; align-items: center; }
+    .app-title { min-width: 0; }
+    .app-icon { width: 52px; height: 52px; flex: none; border-radius: 12px; object-fit: cover; background: var(--field); }
+    .app-icon.ph { display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 1.3rem; color: #fff; background: linear-gradient(135deg, #6c5ce7, #00cec9); }
+    .item .btns { display: flex; gap: .4rem; flex: none; }
+    .btn-sm { padding: .4rem .75rem; font-size: .9rem; }
     .app-card h3 { font-size: 1.1rem; overflow-wrap: anywhere; }
     .meta, .desc { color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
 
@@ -159,6 +165,7 @@
         <div class="field"><label for="fCategory">Category</label><input id="fCategory" placeholder="Tools" autocomplete="off" /></div>
         <div class="field"><label for="fFile">APK file from your phone (max 50 MB; bigger files: use a Release link below)</label><input id="fFile" type="file" accept=".apk,application/vnd.android.package-archive" /></div>
         <div class="field"><label for="fUrl">Or an existing APK URL (https)</label><input id="fUrl" type="text" inputmode="url" placeholder="https://..." autocomplete="off" /></div>
+        <div class="field"><label for="fIconUrl">App icon URL (https, optional)</label><input id="fIconUrl" type="text" inputmode="url" placeholder="https://..." autocomplete="off" /></div>
         <div class="field"><label for="fDesc">Description</label><textarea id="fDesc" rows="3"></textarea></div>
         <div class="field"><label for="fToken">GitHub token (needed to publish; kept in memory only, never saved)</label><input id="fToken" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" /></div>
         <div class="row">
@@ -168,6 +175,7 @@
           <button class="btn btn-outline" id="testBtn" type="button">Test token</button>
           <button class="btn btn-outline" id="writeBtn" type="button">Test write</button>
         </div>
+        <input type="file" id="iconPicker" accept="image/png,image/jpeg,image/webp" hidden />
         <div class="error" id="formError" role="alert"></div>
         <div class="meta" id="uploadStatus" role="status"></div>
       </div>
@@ -193,7 +201,7 @@
     </section>
   </main>
 
-  <footer>&copy; 2026 Yobih APKs &middot; build <span id="buildId">2026-12-18.9</span> &middot; script: <span id="jsState">not running</span></footer>
+  <footer>&copy; 2026 Yobih APKs &middot; build <span id="buildId">2026-12-18.10</span> &middot; script: <span id="jsState">not running</span></footer>
 
   <div class="sheet" id="sheet" role="dialog" aria-labelledby="sheetTitle">
     <div class="sheet-box">
@@ -236,6 +244,14 @@
     }
     function isLocalApk(u) { return /^apks\/[A-Za-z0-9._-]+\.apk$/.test(String(u || "").trim()); }
     function isApkUrl(u) { return isHttps(u) || isLocalApk(u); }
+    function isIcon(u) { return isHttps(u) || /^icons\/[A-Za-z0-9._-]+\.(png|jpe?g|webp)$/i.test(String(u || "").trim()); }
+    function iconHtml(a) {
+      const letter = esc(String(a.name || "?").trim().charAt(0).toUpperCase() || "?");
+      const ic = isIcon(a.icon) ? String(a.icon).trim() : "";
+      return ic
+        ? `<img class="app-icon" src="${esc(ic)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-ph="${letter}">`
+        : `<div class="app-icon ph" aria-hidden="true">${letter}</div>`;
+    }
     function safeUrl(u) { return isApkUrl(u) ? String(u).trim() : ""; }
     function toast(msg) {
       const t = $("toast"); t.textContent = msg; t.style.display = "block";
@@ -312,13 +328,21 @@
               : `<a class="btn btn-primary" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Download APK</a>`)
           : `<a class="btn btn-primary" href="#" aria-disabled="true" tabindex="-1">Unavailable</a>`;
         return `<article class="app-card">
-          <h3>${esc(a.name || "Untitled")}</h3>
-          <div class="meta">v${esc(a.version || "1.0")} &middot; ${esc(a.category || "General")}</div>
+          <div class="app-head">${iconHtml(a)}<div class="app-title"><h3>${esc(a.name || "Untitled")}</h3>
+          <div class="meta">v${esc(a.version || "1.0")} &middot; ${esc(a.category || "General")}</div></div></div>
           <p class="desc">${esc(a.description || "")}</p>
           ${btn}
         </article>`;
       }).join("") : '<div class="empty"><h3>No apps found</h3><p>Try a different search or category.</p></div>';
     }
+    $("appsGrid").addEventListener("error", (e) => {
+      const t = e.target;
+      if (t && t.classList && t.classList.contains("app-icon")) {
+        const d = document.createElement("div");
+        d.className = "app-icon ph"; d.textContent = t.dataset.ph || "?";
+        t.replaceWith(d);
+      }
+    }, true);
     $("searchInput").addEventListener("input", renderApps);
     $("categoryFilter").addEventListener("change", (e) => { activeCategory = e.target.value; renderApps(); });
     $("chips").addEventListener("click", (e) => {
@@ -336,21 +360,24 @@
       catalog.popupApkUrl = $("fPopup").value.trim();
       $("jsonOut").value = JSON.stringify(catalog, null, 2);
     }
+    let iconTarget = -1;
     function renderAdmin() {
       $("fPhone").value = catalog.donationPhone || "";
       $("fPopup").value = catalog.popupApkUrl || "";
       $("adminList").innerHTML = catalog.apps.length
-        ? catalog.apps.map((a, i) => `<div class="item"><span>${esc(a.name || "Untitled")} <small style="color:var(--muted)">v${esc(a.version || "")}</small></span><button type="button" class="btn btn-danger" data-del="${i}">Remove</button></div>`).join("")
+        ? catalog.apps.map((a, i) => `<div class="item"><span>${esc(a.name || "Untitled")} <small style="color:var(--muted)">v${esc(a.version || "")}</small></span><span class="btns"><button type="button" class="btn btn-outline btn-sm" data-icon="${i}">${a.icon ? "Change icon" : "Add icon"}</button><button type="button" class="btn btn-danger" data-del="${i}">Remove</button></span></div>`).join("")
         : '<p class="meta">No apps yet.</p>';
       updateJson();
     }
     function clearAdmin() {
-      ["fName", "fVersion", "fCategory", "fUrl", "fDesc", "fFile"].forEach((id) => { $(id).value = ""; });
+      ["fName", "fVersion", "fCategory", "fUrl", "fDesc", "fFile", "fIconUrl"].forEach((id) => { $(id).value = ""; });
       $("formError").textContent = ""; $("uploadStatus").textContent = "";
     }
     $("fPhone").addEventListener("input", updateJson);
     $("fPopup").addEventListener("input", updateJson);
     $("adminList").addEventListener("click", (e) => {
+      const ib = e.target.closest("[data-icon]");
+      if (ib) { iconTarget = Number(ib.dataset.icon); $("iconPicker").value = ""; $("iconPicker").click(); return; }
       const b = e.target.closest("[data-del]"); if (!b) return;
       catalog.apps.splice(Number(b.dataset.del), 1);
       renderAdmin(); refreshAll();
@@ -360,6 +387,8 @@
       const url = $("fUrl").value.trim();
       if (!name) { $("formError").textContent = "Enter an app name."; return; }
       if (!isApkUrl(url)) { $("formError").textContent = "Enter a valid APK URL that starts with https://"; return; }
+      const iconUrl = $("fIconUrl").value.trim();
+      if (iconUrl && !isHttps(iconUrl)) { $("formError").textContent = "The icon URL must start with https://"; return; }
       $("formError").textContent = "";
       catalog.apps.unshift({
         id: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-" + Date.now(),
@@ -367,7 +396,8 @@
         version: $("fVersion").value.trim() || "1.0.0",
         category: $("fCategory").value.trim() || "Tools",
         description: $("fDesc").value.trim(),
-        downloadUrl: url
+        downloadUrl: url,
+        ...(iconUrl ? { icon: iconUrl } : {})
       });
       clearAdmin(); renderAdmin(); refreshAll(); toast("App added");
     });
@@ -455,7 +485,8 @@
           id: slug + "-" + Date.now(), name, version,
           category: $("fCategory").value.trim() || "Tools",
           description: $("fDesc").value.trim(),
-          downloadUrl: "apks/" + fileName
+          downloadUrl: "apks/" + fileName,
+          ...(isHttps($("fIconUrl").value.trim()) ? { icon: $("fIconUrl").value.trim() } : {})
         });
         $("uploadStatus").textContent = "Publishing catalog...";
         await publishCatalog("Add " + name);
@@ -493,6 +524,30 @@
         }
       } catch (e) {
         $("formError").textContent = "Could not reach GitHub: " + e.message;
+      } finally { setBusy(false); }
+    });
+
+    $("iconPicker").addEventListener("change", async () => {
+      const file = $("iconPicker").files[0];
+      const app = catalog.apps[iconTarget];
+      $("formError").textContent = ""; $("uploadStatus").textContent = "";
+      if (!file || !app) return;
+      const ext = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" }[file.type];
+      if (!ext) { $("formError").textContent = "Icon must be a PNG, JPG or WebP image."; return; }
+      if (file.size > 1048576) { $("formError").textContent = "Icon is over 1 MB. Use a smaller image."; return; }
+      if (!needToken()) { $("formError").textContent = "Paste your GitHub token first, then pick the icon again."; return; }
+      setBusy(true);
+      try {
+        const base = String(app.id || app.name || "app").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "app";
+        const path = "icons/" + base + "-" + Date.now() + "." + ext;
+        $("uploadStatus").textContent = "Uploading icon...";
+        await ghPut(path, await fileToB64(file), "Add icon for " + (app.name || base));
+        app.icon = path;
+        renderAdmin(); refreshAll();
+        $("uploadStatus").textContent = "Icon saved. Tap Publish catalog to show it on the site.";
+      } catch (e) {
+        $("uploadStatus").textContent = "";
+        $("formError").textContent = "Failed: " + e.message;
       } finally { setBusy(false); }
     });
 
