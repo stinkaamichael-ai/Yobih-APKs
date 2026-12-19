@@ -6,7 +6,7 @@
   <meta name="google-site-verification" content="DmkOIJy9HtYpx-DsR0QcLX-JNgefke4m0yCilhTzL5U" />
   <meta name="description" content="Yobih APKs: download original and modded Android APKs from GitHub Releases." />
   <meta name="keywords" content="Yobih APKs, Android APKs, free apps, modded apps" />
-  <meta name="build" content="2026-12-18.8" />
+  <meta name="build" content="2026-12-18.9" />
   <meta name="theme-color" content="#0f0f13" />
   <title>Yobih APKs</title>
   <script type="application/ld+json">
@@ -166,6 +166,7 @@
           <button class="btn btn-outline" id="addBtn" type="button">Add URL to preview</button>
           <button class="btn btn-outline" id="publishBtn" type="button">Publish catalog</button>
           <button class="btn btn-outline" id="testBtn" type="button">Test token</button>
+          <button class="btn btn-outline" id="writeBtn" type="button">Test write</button>
         </div>
         <div class="error" id="formError" role="alert"></div>
         <div class="meta" id="uploadStatus" role="status"></div>
@@ -192,7 +193,7 @@
     </section>
   </main>
 
-  <footer>&copy; 2026 Yobih APKs &middot; build <span id="buildId">2026-12-18.8</span> &middot; script: <span id="jsState">not running</span></footer>
+  <footer>&copy; 2026 Yobih APKs &middot; build <span id="buildId">2026-12-18.9</span> &middot; script: <span id="jsState">not running</span></footer>
 
   <div class="sheet" id="sheet" role="dialog" aria-labelledby="sheetTitle">
     <div class="sheet-box">
@@ -395,16 +396,16 @@
     function ghHeaders() {
       return { Authorization: "Bearer " + cleanToken(), Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
     }
-    async function ghError(r) {
+    async function ghError(r, step) {
       let m = "HTTP " + r.status;
-      try { m = (await r.json()).message || m; } catch (_) {}
+      try { m = "HTTP " + r.status + " " + ((await r.json()).message || ""); } catch (_) {}
       if (r.status === 401 || r.status === 403) m += " (check the token: repo access and Contents read/write)";
-      return new Error(m);
+      return new Error((step ? step + ": " : "") + m);
     }
     async function ghSha(path) {
       const r = await fetch(API + path + "?ref=" + BRANCH, { headers: ghHeaders(), cache: "no-store" });
       if (r.status === 404) return null;
-      if (!r.ok) throw await ghError(r);
+      if (!r.ok) throw await ghError(r, "reading " + path);
       return (await r.json()).sha;
     }
     async function ghPut(path, b64, message) {
@@ -412,7 +413,7 @@
       const sha = await ghSha(path);
       if (sha) body.sha = sha;
       const r = await fetch(API + path, { method: "PUT", headers: Object.assign({ "Content-Type": "application/json" }, ghHeaders()), body: JSON.stringify(body) });
-      if (!r.ok) throw await ghError(r);
+      if (!r.ok) throw await ghError(r, "saving " + path);
     }
     function fileToB64(file) {
       return new Promise((resolve, reject) => {
@@ -423,7 +424,7 @@
       });
     }
     function textToB64(t) { return btoa(unescape(encodeURIComponent(t))); }
-    function setBusy(b) { ["uploadBtn", "addBtn", "publishBtn", "testBtn"].forEach((id) => { $(id).disabled = b; }); }
+    function setBusy(b) { ["uploadBtn", "addBtn", "publishBtn", "testBtn", "writeBtn"].forEach((id) => { $(id).disabled = b; }); }
     function needToken() {
       if (cleanToken()) return true;
       $("formError").textContent = "Paste your GitHub token first."; return false;
@@ -448,7 +449,7 @@
         const version = $("fVersion").value.trim() || "1.0.0";
         const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "app";
         const fileName = slug + "-" + version.replace(/[^A-Za-z0-9.]+/g, "-") + ".apk";
-        $("uploadStatus").textContent = "Uploading APK...";
+        $("uploadStatus").textContent = "Uploading APK (" + (file.size / 1048576).toFixed(1) + " MB)...";
         await ghPut("apks/" + fileName, await fileToB64(file), "Add " + fileName);
         catalog.apps.unshift({
           id: slug + "-" + Date.now(), name, version,
@@ -478,7 +479,11 @@
           const j = await r.json();
           const push = j.permissions && j.permissions.push;
           if (push === false) $("formError").textContent = "Token works but cannot write to " + REPO + ". Set Contents to Read and write. (" + shape + ")";
-          else $("uploadStatus").textContent = "Token works for " + REPO + ". (" + shape + ")";
+          else {
+            const rc = await fetch(API + "apps.json?ref=" + BRANCH, { headers: ghHeaders(), cache: "no-store" });
+            if (rc.status === 200 || rc.status === 404) $("uploadStatus").textContent = "Token works for " + REPO + " and can read files. Use Test write to check saving. (" + shape + ")";
+            else $("formError").textContent = "Token sees the repo but cannot read files (HTTP " + rc.status + "). Set Contents to Read and write. (" + shape + ")";
+          }
         } else if (r.status === 401) {
           $("formError").textContent = "GitHub says this token is invalid: it is wrong, incomplete, expired or revoked. Make a new one and copy it with the copy icon. (" + shape + ")";
         } else if (r.status === 404 || r.status === 403) {
@@ -488,6 +493,23 @@
         }
       } catch (e) {
         $("formError").textContent = "Could not reach GitHub: " + e.message;
+      } finally { setBusy(false); }
+    });
+
+    $("writeBtn").addEventListener("click", async () => {
+      $("formError").textContent = ""; $("uploadStatus").textContent = "";
+      if (!needToken()) return;
+      setBusy(true);
+      try {
+        $("uploadStatus").textContent = "Saving a tiny test file...";
+        await ghPut("apks/.write-test", textToB64("ok " + Date.now()), "Token write test");
+        const sha = await ghSha("apks/.write-test");
+        const r = await fetch(API + "apks/.write-test", { method: "DELETE", headers: Object.assign({ "Content-Type": "application/json" }, ghHeaders()), body: JSON.stringify({ message: "Remove token write test", sha, branch: BRANCH }) });
+        if (!r.ok) throw await ghError(r, "removing the test file");
+        $("uploadStatus").textContent = "Write test passed: this token can save files to " + REPO + ".";
+      } catch (e) {
+        $("uploadStatus").textContent = "";
+        $("formError").textContent = "Write test failed. " + e.message;
       } finally { setBusy(false); }
     });
 
