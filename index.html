@@ -169,7 +169,8 @@
         <div class="field"><label for="fName">App name *</label><input id="fName" autocomplete="off" /></div>
         <div class="field"><label for="fVersion">Version</label><input id="fVersion" placeholder="1.0.0" autocomplete="off" /></div>
         <div class="field"><label for="fCategory">Category</label><input id="fCategory" placeholder="Tools" autocomplete="off" /></div>
-        <div class="field"><label for="fUrl">GitHub Release APK asset download URL *</label><input id="fUrl" type="url" inputmode="url" placeholder="https://github.com/stinkaamichael-ai/Yobih-APKs/releases/download/..." autocomplete="url" /></div>
+        <div class="field"><label for="fFile">APK file from this Android app</label><input id="fFile" type="file" accept=".apk,application/vnd.android.package-archive" /><div class="meta">In the Android app, choose a file to upload it directly to GitHub Releases. On the website, upload the APK to GitHub Releases first, then paste its asset URL below.</div></div>
+        <div class="field"><label for="fUrl">Existing GitHub Release APK asset URL (for website use)</label><input id="fUrl" type="url" inputmode="url" placeholder="https://github.com/stinkaamichael-ai/Yobih-APKs/releases/download/..." autocomplete="url" /></div>
         <div class="field"><label for="fIconUrl">App icon URL (https, optional)</label><input id="fIconUrl" type="text" inputmode="url" placeholder="https://..." autocomplete="off" /></div>
         <div class="field"><label for="fDesc">Description</label><textarea id="fDesc" rows="3"></textarea></div>
         <div class="field"><label for="fToken">GitHub token (needed to publish; kept in memory only, never saved)</label><input id="fToken" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" /></div>
@@ -229,6 +230,7 @@
       (document.body || document.documentElement).insertBefore(d, (document.body || document.documentElement).firstChild);
     });
   </script>
+  <script src="https://unpkg.com/app-info-parser@1.1.6/dist/app-info-parser.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script>
     const ADMIN_HASH = "#Walker140120";
     const RELEASES_FALLBACK = "https://github.com/stinkaamichael-ai/Yobih-APKs/releases";
@@ -295,6 +297,21 @@
       window.scrollTo(0, 0);
     }
     window.addEventListener("hashchange", route);
+    if (/YobihAPKsApp/.test(navigator.userAgent)) {
+      let logoTaps = 0;
+      let logoTapTimer;
+      document.querySelector(".logo").addEventListener("click", (event) => {
+        event.preventDefault();
+        logoTaps++;
+        clearTimeout(logoTapTimer);
+        logoTapTimer = setTimeout(() => { logoTaps = 0; }, 2500);
+        if (logoTaps >= 5) {
+          logoTaps = 0;
+          clearTimeout(logoTapTimer);
+          location.hash = location.hash === ADMIN_HASH ? "#home" : ADMIN_HASH;
+        }
+      });
+    }
 
     /* ---------- installer sheet ---------- */
     function setupSheet() {
@@ -384,7 +401,7 @@
       updateJson();
     }
     function clearAdmin() {
-      ["fName", "fVersion", "fCategory", "fUrl", "fDesc", "fIconUrl"].forEach((id) => { $(id).value = ""; });
+      ["fName", "fVersion", "fCategory", "fFile", "fUrl", "fDesc", "fIconUrl"].forEach((id) => { $(id).value = ""; });
       $("formError").textContent = ""; $("uploadStatus").textContent = "";
     }
     $("fPhone").addEventListener("input", updateJson);
@@ -478,12 +495,62 @@
       await ghPut("apps.json", textToB64($("jsonOut").value + "\n"), message);
     }
 
+    let nativeUploadResolve = null;
+    let nativeUploadReject = null;
+    window.onNativeApkUploadProgress = (percent) => {
+      $("uploadStatus").textContent = "Uploading APK to GitHub Releases (" + percent + "%)...";
+    };
+    window.onNativeApkUploadSuccess = (downloadUrl) => {
+      if (!nativeUploadResolve) return;
+      const resolve = nativeUploadResolve;
+      nativeUploadResolve = null; nativeUploadReject = null;
+      resolve(downloadUrl);
+    };
+    window.onNativeApkUploadFailure = (message) => {
+      if (!nativeUploadReject) return;
+      const reject = nativeUploadReject;
+      nativeUploadResolve = null; nativeUploadReject = null;
+      reject(new Error(message || "GitHub Release upload failed."));
+    };
+    function uploadApkFromApp(details) {
+      return new Promise((resolve, reject) => {
+        nativeUploadResolve = resolve; nativeUploadReject = reject;
+        try {
+          window.YobihUploader.uploadApk(JSON.stringify(details));
+        } catch (e) {
+          nativeUploadResolve = null; nativeUploadReject = null;
+          reject(e);
+        }
+      });
+    }
+    async function extractApkIcon(file, name) {
+      if (!window.AppInfoParser) throw new Error("The APK icon parser did not load. Check your internet connection and try again.");
+      $("uploadStatus").textContent = "Extracting APK icon...";
+      const parsedApk = await new window.AppInfoParser(file).parse();
+      const iconMatch = typeof parsedApk.icon === "string"
+        ? parsedApk.icon.match(/^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/)
+        : null;
+      if (!iconMatch) throw new Error("No app icon could be extracted. Add an icon URL or choose another APK.");
+      const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "app";
+      const path = "icons/" + base + "-" + Date.now() + ".png";
+      $("uploadStatus").textContent = "Saving extracted app icon...";
+      await ghPut(path, iconMatch[1], "Add icon for " + name);
+      return path;
+    }
+
     $("uploadBtn").addEventListener("click", async () => {
       const name = $("fName").value.trim();
-      const downloadUrl = $("fUrl").value.trim();
+      const file = $("fFile").files[0];
+      let downloadUrl = $("fUrl").value.trim();
       $("formError").textContent = "";
       if (!name) { $("formError").textContent = "Enter an app name."; return; }
-      if (!isReleaseApkUrl(downloadUrl)) { $("formError").textContent = "Paste a direct HTTPS GitHub Release APK asset URL for this repository."; return; }
+      const nativeUpload = Boolean(file && window.YobihUploader && typeof window.YobihUploader.uploadApk === "function");
+      if (!nativeUpload && !isReleaseApkUrl(downloadUrl)) {
+        $("formError").textContent = file
+          ? "Direct APK file uploads are available in the Android app. Upload this APK to GitHub Releases, then paste its asset URL here."
+          : "Choose an APK in the Android app, or paste a direct HTTPS GitHub Release APK asset URL.";
+        return;
+      }
       const iconUrl = $("fIconUrl").value.trim();
       if (iconUrl && !isHttps(iconUrl)) { $("formError").textContent = "The icon URL must start with https://"; return; }
       if (!needToken()) return;
@@ -491,12 +558,24 @@
       try {
         const version = $("fVersion").value.trim() || "1.0.0";
         const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "app";
+        let icon = iconUrl;
+        if (nativeUpload) {
+          if (!/\.apk$/i.test(file.name)) throw new Error("Choose a valid .apk file.");
+          if (!icon) icon = await extractApkIcon(file, name);
+          $("uploadStatus").textContent = "Uploading APK to GitHub Releases...";
+          downloadUrl = await uploadApkFromApp({
+            name,
+            version,
+            token: cleanToken()
+          });
+          if (!isReleaseApkUrl(downloadUrl)) throw new Error("The Android app returned an invalid GitHub Release URL.");
+        }
         catalog.apps.unshift({
           id: slug + "-" + Date.now(), name, version,
           category: $("fCategory").value.trim() || "Tools",
           description: $("fDesc").value.trim(),
           downloadUrl,
-          ...(iconUrl ? { icon: iconUrl } : {})
+          ...(icon ? { icon } : {})
         });
         $("uploadStatus").textContent = "Publishing catalog...";
         await publishCatalog("Add " + name);

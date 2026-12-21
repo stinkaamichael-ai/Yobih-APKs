@@ -163,9 +163,13 @@ jobs:
             import android.os.Build;
             import android.os.Bundle;
             import android.os.Environment;
+            import android.provider.OpenableColumns;
             import android.provider.Settings;
             import android.webkit.DownloadListener;
+            import android.webkit.JavascriptInterface;
             import android.webkit.URLUtil;
+            import android.webkit.ValueCallback;
+            import android.webkit.WebChromeClient;
             import android.webkit.WebResourceError;
             import android.webkit.WebResourceRequest;
             import android.webkit.WebSettings;
@@ -173,17 +177,36 @@ jobs:
             import android.webkit.WebViewClient;
             import android.widget.Toast;
 
+            import org.json.JSONObject;
+
+            import java.io.ByteArrayOutputStream;
+            import java.io.IOException;
+            import java.io.InputStream;
+            import java.io.OutputStream;
+            import java.net.HttpURLConnection;
+            import java.net.URL;
+            import java.net.URLEncoder;
+            import java.nio.charset.StandardCharsets;
             import java.util.HashSet;
             import java.util.Set;
+            import java.util.UUID;
+            import java.util.concurrent.ExecutorService;
+            import java.util.concurrent.Executors;
 
             public class MainActivity extends Activity {
 
                 private static final String SITE = "https://stinkaamichael-ai.github.io/Yobih-APKs/";
                 private static final String APK_MIME = "application/vnd.android.package-archive";
+                private static final String GITHUB_API = "https://api.github.com/repos/stinkaamichael-ai/Yobih-APKs";
+                private static final int FILE_CHOOSER_REQUEST = 1401;
+                private static final long MAX_APK_SIZE = 2L * 1024 * 1024 * 1024;
 
                 private WebView web;
                 private DownloadManager dm;
                 private final Set<Long> pending = new HashSet<>();
+                private final ExecutorService uploader = Executors.newSingleThreadExecutor();
+                private ValueCallback<Uri[]> filePathCallback;
+                private volatile Uri selectedApkUri;
                 private Uri waitingInstall;
 
                 private final BroadcastReceiver onDone = new BroadcastReceiver() {
@@ -256,6 +279,22 @@ jobs:
                         }
                     });
 
+                    web.setWebChromeClient(new WebChromeClient() {
+                        @Override
+                        public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                            if (filePathCallback != null) filePathCallback.onReceiveValue(null);
+                            filePathCallback = callback;
+                            try {
+                                startActivityForResult(params.createIntent(), FILE_CHOOSER_REQUEST);
+                                return true;
+                            } catch (Exception e) {
+                                filePathCallback = null;
+                                return false;
+                            }
+                        }
+                    });
+                    web.addJavascriptInterface(new UploaderBridge(), "YobihUploader");
+
                     web.setDownloadListener(new DownloadListener() {
                         @Override
                         public void onDownloadStart(String url, String ua, String disposition, String mime, long len) {
@@ -272,6 +311,187 @@ jobs:
                     } else {
                         registerReceiver(onDone, f);
                     }
+                }
+
+                @Override
+                protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+                    super.onActivityResult(requestCode, resultCode, data);
+                    if (requestCode != FILE_CHOOSER_REQUEST) return;
+                    Uri[] results = resultCode == RESULT_OK && data != null
+                            ? WebChromeClient.FileChooserParams.parseResult(resultCode, data) : null;
+                    selectedApkUri = results != null && results.length > 0 ? results[0] : null;
+                    if (filePathCallback != null) {
+                        filePathCallback.onReceiveValue(results);
+                        filePathCallback = null;
+                    }
+                }
+
+                public final class UploaderBridge {
+                    @JavascriptInterface
+                    public void uploadApk(String details) {
+                        try {
+                            JSONObject input = new JSONObject(details);
+                            String name = input.optString("name", "").trim();
+                            String version = input.optString("version", "1.0.0").trim();
+                            String token = input.optString("token", "").trim();
+                            Uri apkUri = selectedApkUri;
+                            if (name.isEmpty()) throw new IllegalArgumentException("Enter an app name.");
+                            if (token.isEmpty()) throw new IllegalArgumentException("Enter your GitHub token.");
+                            if (apkUri == null) throw new IllegalArgumentException("Choose the APK file again.");
+                            if (!getFileName(apkUri).toLowerCase().endsWith(".apk")) {
+                                throw new IllegalArgumentException("Choose a valid .apk file.");
+                            }
+                            long size = getFileSize(apkUri);
+                            if (size <= 0) throw new IllegalArgumentException("Could not read the APK file size.");
+                            if (size >= MAX_APK_SIZE) throw new IllegalArgumentException("GitHub Release assets must be under 2 GiB.");
+                            uploader.execute(() -> {
+                                try {
+                                    String url = uploadReleaseAsset(apkUri, name, version, token, size);
+                                    selectedApkUri = null;
+                                    runOnUiThread(() -> {
+                                        if (web != null) web.evaluateJavascript(
+                                                "window.onNativeApkUploadSuccess(" + JSONObject.quote(url) + ")", null);
+                                    });
+                                } catch (Exception e) {
+                                    reportUploadFailure(e.getMessage());
+                                }
+                            });
+                        } catch (Exception e) {
+                            reportUploadFailure(e.getMessage());
+                        }
+                    }
+                }
+
+                private long getFileSize(Uri uri) {
+                    try (Cursor cursor = getContentResolver().query(uri, new String[]{OpenableColumns.SIZE}, null, null, null)) {
+                        if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) return cursor.getLong(0);
+                    } catch (Exception ignored) { }
+                    return -1;
+                }
+
+                private String getFileName(Uri uri) {
+                    try (Cursor cursor = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                        if (cursor != null && cursor.moveToFirst()) {
+                            String name = cursor.getString(0);
+                            return name == null ? "" : name;
+                        }
+                    } catch (Exception ignored) { }
+                    return uri.getLastPathSegment() == null ? "" : uri.getLastPathSegment();
+                }
+
+                private String uploadReleaseAsset(Uri apkUri, String name, String version, String token, long size) throws Exception {
+                    String slug = name.toLowerCase().replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "");
+                    if (slug.isEmpty()) slug = "app";
+                    String safeVersion = version.replaceAll("[^A-Za-z0-9.-]+", "-");
+                    if (safeVersion.isEmpty()) safeVersion = "1.0.0";
+                    String unique = System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 8);
+                    String fileName = slug + "-" + safeVersion + "-" + unique + ".apk";
+
+                    JSONObject releaseInput = new JSONObject();
+                    releaseInput.put("tag_name", "apk-" + slug + "-" + safeVersion + "-" + unique);
+                    releaseInput.put("name", name + " " + version);
+                    releaseInput.put("body", "APK uploaded from the Yobih APKs Android app.");
+                    JSONObject release = githubJson(GITHUB_API + "/releases", token, "POST", releaseInput);
+                    String uploadTemplate = release.optString("upload_url", "");
+                    if (uploadTemplate.isEmpty()) throw new IOException("GitHub did not return a release upload URL.");
+                    String uploadBase = uploadTemplate.replace("{?name,label}", "");
+                    URL uploadUrl = new URL(uploadBase + "?name=" + URLEncoder.encode(fileName, "UTF-8"));
+                    if (!"uploads.github.com".equalsIgnoreCase(uploadUrl.getHost())) {
+                        throw new IOException("GitHub returned an unexpected release upload host.");
+                    }
+
+                    HttpURLConnection connection = (HttpURLConnection) uploadUrl.openConnection();
+                    connection.setRequestMethod("POST");
+                    connection.setDoOutput(true);
+                    connection.setConnectTimeout(30000);
+                    connection.setReadTimeout(300000);
+                    connection.setFixedLengthStreamingMode(size);
+                    connection.setRequestProperty("Authorization", "Bearer " + token);
+                    connection.setRequestProperty("Accept", "application/vnd.github+json");
+                    connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
+                    connection.setRequestProperty("User-Agent", "Yobih-APKs-Android");
+                    connection.setRequestProperty("Content-Type", APK_MIME);
+                    try (InputStream input = getContentResolver().openInputStream(apkUri);
+                         OutputStream output = connection.getOutputStream()) {
+                        if (input == null) throw new IOException("Could not open the selected APK.");
+                        byte[] buffer = new byte[128 * 1024];
+                        long sent = 0;
+                        int lastPercent = -1;
+                        int count;
+                        while ((count = input.read(buffer)) != -1) {
+                            output.write(buffer, 0, count);
+                            sent += count;
+                            int percent = (int) (sent * 100 / size);
+                            if (percent != lastPercent) {
+                                lastPercent = percent;
+                                reportUploadProgress(percent);
+                            }
+                        }
+                        if (sent != size) throw new IOException("The APK changed or could not be fully read during upload.");
+                    }
+                    try {
+                        JSONObject asset = readGitHubResponse(connection);
+                        String downloadUrl = asset.optString("browser_download_url", "");
+                        if (downloadUrl.isEmpty()) throw new IOException("GitHub did not return the APK download URL.");
+                        return downloadUrl;
+                    } finally {
+                        connection.disconnect();
+                    }
+                }
+
+                private JSONObject githubJson(String endpoint, String token, String method, JSONObject body) throws Exception {
+                    HttpURLConnection connection = (HttpURLConnection) new URL(endpoint).openConnection();
+                    connection.setRequestMethod(method);
+                    connection.setConnectTimeout(30000);
+                    connection.setReadTimeout(60000);
+                    connection.setRequestProperty("Authorization", "Bearer " + token);
+                    connection.setRequestProperty("Accept", "application/vnd.github+json");
+                    connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
+                    connection.setRequestProperty("User-Agent", "Yobih-APKs-Android");
+                    connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                    connection.setDoOutput(true);
+                    try (OutputStream output = connection.getOutputStream()) {
+                        output.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                    }
+                    try {
+                        return readGitHubResponse(connection);
+                    } finally {
+                        connection.disconnect();
+                    }
+                }
+
+                private JSONObject readGitHubResponse(HttpURLConnection connection) throws Exception {
+                    int status = connection.getResponseCode();
+                    InputStream stream = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
+                    String responseBody = "";
+                    if (stream != null) {
+                        try (InputStream input = stream; ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                            byte[] buffer = new byte[8192];
+                            int count;
+                            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                            responseBody = output.toString("UTF-8");
+                        }
+                    }
+                    JSONObject response = responseBody.isEmpty() ? new JSONObject() : new JSONObject(responseBody);
+                    if (status < 200 || status >= 300) {
+                        String message = response.optString("message", "");
+                        throw new IOException("GitHub HTTP " + status + (message.isEmpty() ? "" : ": " + message));
+                    }
+                    return response;
+                }
+
+                private void reportUploadProgress(int percent) {
+                    runOnUiThread(() -> {
+                        if (web != null) web.evaluateJavascript("window.onNativeApkUploadProgress(" + percent + ")", null);
+                    });
+                }
+
+                private void reportUploadFailure(String message) {
+                    String safeMessage = message == null || message.isEmpty() ? "GitHub Release upload failed." : message;
+                    runOnUiThread(() -> {
+                        if (web != null) web.evaluateJavascript(
+                                "window.onNativeApkUploadFailure(" + JSONObject.quote(safeMessage) + ")", null);
+                    });
                 }
 
                 private static boolean isApk(String url) {
@@ -338,6 +558,8 @@ jobs:
                 @Override
                 protected void onDestroy() {
                     try { unregisterReceiver(onDone); } catch (Exception ignored) { }
+                    uploader.shutdownNow();
+                    if (filePathCallback != null) filePathCallback.onReceiveValue(null);
                     super.onDestroy();
                 }
 
