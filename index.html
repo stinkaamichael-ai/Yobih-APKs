@@ -169,11 +169,12 @@
         <div class="field"><label for="fName">App name *</label><input id="fName" autocomplete="off" /></div>
         <div class="field"><label for="fVersion">Version</label><input id="fVersion" placeholder="1.0.0" autocomplete="off" /></div>
         <div class="field"><label for="fCategory">Category</label><input id="fCategory" placeholder="Tools" autocomplete="off" /></div>
-        <div class="field"><label for="fFile">APK file from your phone (max 50 MB; bigger files: use a Release link below)</label><input id="fFile" type="file" accept=".apk,application/vnd.android.package-archive" /></div>
+        <div class="field"><label for="fFile">APK file from your phone (up to 2 GiB with the upload service; direct GitHub uploads are limited to 50 MB)</label><input id="fFile" type="file" accept=".apk,application/vnd.android.package-archive" /></div>
         <div class="field"><label for="fUrl">Or an existing APK URL (https)</label><input id="fUrl" type="text" inputmode="url" placeholder="https://..." autocomplete="off" /></div>
         <div class="field"><label for="fIconUrl">App icon URL (https, optional)</label><input id="fIconUrl" type="text" inputmode="url" placeholder="https://..." autocomplete="off" /></div>
         <div class="field"><label for="fDesc">Description</label><textarea id="fDesc" rows="3"></textarea></div>
         <div class="field"><label for="fToken">GitHub token (needed to publish; kept in memory only, never saved)</label><input id="fToken" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" /></div>
+        <div class="field"><label for="uploadWorkerUrl">Cloudflare upload service URL (saved in this browser)</label><input id="uploadWorkerUrl" type="url" inputmode="url" placeholder="https://yobih-apk-uploader.your-account.workers.dev" autocomplete="url" /><div class="meta">Use only your own Worker; your GitHub token is sent to it to publish the release.</div></div>
         <div class="row">
           <button class="btn btn-primary" id="uploadBtn" type="button">Upload APK &amp; publish</button>
           <button class="btn btn-outline" id="addBtn" type="button">Add URL to preview</button>
@@ -234,6 +235,9 @@
   <script>
     const ADMIN_HASH = "#Walker140120";
     const RELEASES_FALLBACK = "https://github.com/stinkaamichael-ai/Yobih-APKs/releases";
+    const UPLOAD_WORKER_URL_KEY = "yobih-apks-upload-worker-url";
+    const MAX_APK = 2 * 1024 * 1024 * 1024 - 1;
+    const MAX_DIRECT_APK = 50 * 1024 * 1024;
     const $ = (id) => document.getElementById(id);
 
     let catalog = { donationPhone: "07XX XXX XXX", popupApkUrl: "", apps: [] };
@@ -248,6 +252,15 @@
     }
     function isHttps(u) {
       try { return new URL(String(u || "").trim()).protocol === "https:"; } catch (_) { return false; }
+    }
+    function uploadWorkerUrl() {
+      try {
+        const url = new URL($("uploadWorkerUrl").value.trim());
+        if (url.protocol !== "https:" || !url.hostname.endsWith(".workers.dev") || url.username || url.password || url.pathname !== "/" || url.search || url.hash) return "";
+        return url.origin;
+      } catch (_) {
+        return "";
+      }
     }
     function isLocalApk(u) { return /^apks\/[A-Za-z0-9._-]+\.apk$/.test(String(u || "").trim()); }
     function isApkUrl(u) { return isHttps(u) || isLocalApk(u); }
@@ -380,6 +393,20 @@
       ["fName", "fVersion", "fCategory", "fUrl", "fDesc", "fFile", "fIconUrl"].forEach((id) => { $(id).value = ""; });
       $("formError").textContent = ""; $("uploadStatus").textContent = "";
     }
+    try {
+      $("uploadWorkerUrl").value = localStorage.getItem(UPLOAD_WORKER_URL_KEY) || "";
+    } catch (e) {
+      console.warn("Could not load the saved upload service URL.", e);
+    }
+    $("uploadWorkerUrl").addEventListener("change", () => {
+      try {
+        const value = $("uploadWorkerUrl").value.trim();
+        if (value) localStorage.setItem(UPLOAD_WORKER_URL_KEY, value);
+        else localStorage.removeItem(UPLOAD_WORKER_URL_KEY);
+      } catch (e) {
+        $("formError").textContent = "Could not save the upload service URL in this browser: " + e.message;
+      }
+    });
     $("fPhone").addEventListener("input", updateJson);
     $("fPopup").addEventListener("input", updateJson);
     $("adminList").addEventListener("click", (e) => {
@@ -425,7 +452,6 @@
     /* ---------- publish to GitHub (token required; nothing stored) ---------- */
     const OWNER = "stinkaamichael-ai", REPO = "Yobih-APKs", BRANCH = "main";
     const API = `https://api.github.com/repos/${OWNER}/${REPO}/contents/`;
-    const MAX_APK = 50 * 1024 * 1024;
 
     function cleanToken() {
       return $("fToken").value.replace(/^\s*(bearer|token)\s+/i, "").replace(/[^\x21-\x7E]/g, "");
@@ -451,6 +477,16 @@
       if (sha) body.sha = sha;
       const r = await fetch(API + path, { method: "PUT", headers: Object.assign({ "Content-Type": "application/json" }, ghHeaders()), body: JSON.stringify(body) });
       if (!r.ok) throw await ghError(r, "saving " + path);
+    }
+    async function uploadWorkerRequest(baseUrl, path, token, body, contentType) {
+      const headers = {};
+      if (token) headers.Authorization = "Bearer " + token;
+      if (contentType) headers["Content-Type"] = contentType;
+      const response = await fetch(baseUrl + path, { method: "POST", headers, body });
+      let result = {};
+      try { result = await response.json(); } catch (_) {}
+      if (!response.ok) throw new Error(result.error || "Upload service returned HTTP " + response.status + ".");
+      return result;
     }
     function fileToB64(file) {
       return new Promise((resolve, reject) => {
@@ -479,13 +515,22 @@
       if (!name) { $("formError").textContent = "Enter an app name."; return; }
       if (!file) { $("formError").textContent = "Choose an APK file."; return; }
       if (!/\.apk$/i.test(file.name)) { $("formError").textContent = "The file must be an .apk."; return; }
-      if (file.size > MAX_APK) { $("formError").textContent = "Over 50 MB: attach it to a GitHub Release, paste its link in the URL field, then tap Add URL to preview and Publish catalog."; return; }
+      if (file.size > MAX_APK) { $("formError").textContent = "This APK is over GitHub's 2 GiB per-release-asset limit."; return; }
+      const enteredWorkerUrl = $("uploadWorkerUrl").value.trim();
+      const workerBaseUrl = uploadWorkerUrl();
+      if (enteredWorkerUrl && !workerBaseUrl) { $("formError").textContent = "Enter a valid HTTPS Cloudflare Workers URL ending in .workers.dev."; return; }
+      if (!workerBaseUrl && file.size > MAX_DIRECT_APK) {
+        $("formError").textContent = "Enter the Cloudflare upload service URL for APKs over 50 MB, or upload the APK to a GitHub Release and paste its URL.";
+        return;
+      }
       if (!needToken()) return;
       setBusy(true);
       try {
         const version = $("fVersion").value.trim() || "1.0.0";
         const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "app";
-        const fileName = slug + "-" + version.replace(/[^A-Za-z0-9.]+/g, "-") + ".apk";
+        const uploadId = Date.now();
+        const fileName = slug + "-" + version.replace(/[^A-Za-z0-9.]+/g, "-") + (workerBaseUrl ? "-" + uploadId : "") + ".apk";
+        const token = cleanToken();
         let iconPath = isHttps($("fIconUrl").value.trim()) ? $("fIconUrl").value.trim() : "";
         let iconBase64 = "";
         if (!iconPath) {
@@ -510,13 +555,54 @@
           $("uploadStatus").textContent = "Uploading extracted app icon...";
           await ghPut(iconPath, iconBase64, "Add icon for " + name);
         }
-        $("uploadStatus").textContent = "Uploading APK (" + (file.size / 1048576).toFixed(1) + " MB)...";
-        await ghPut("apks/" + fileName, await fileToB64(file), "Add " + fileName);
+        let downloadUrl;
+        if (workerBaseUrl) {
+          $("uploadStatus").textContent = "Preparing chunked upload...";
+          const session = await uploadWorkerRequest(workerBaseUrl, "/init", token, JSON.stringify({
+            name,
+            version,
+            fileName,
+            size: file.size
+          }), "application/json");
+          if (!session.sessionId || !Number.isSafeInteger(session.partSize) || session.partSize < 5 * 1024 * 1024) {
+            throw new Error("The upload service returned invalid chunk settings.");
+          }
+          const parts = [];
+          const partCount = Math.ceil(file.size / session.partSize);
+          for (let partNumber = 1; partNumber <= partCount; partNumber++) {
+            const start = (partNumber - 1) * session.partSize;
+            const end = Math.min(start + session.partSize, file.size);
+            const response = await fetch(workerBaseUrl + "/part?session=" + encodeURIComponent(session.sessionId) + "&part=" + partNumber, {
+              method: "POST",
+              headers: { "Content-Type": "application/octet-stream" },
+              body: file.slice(start, end)
+            });
+            let uploadedPart = {};
+            try { uploadedPart = await response.json(); } catch (_) {}
+            if (!response.ok) throw new Error(uploadedPart.error || "Upload part " + partNumber + " failed with HTTP " + response.status + ".");
+            if (uploadedPart.partNumber !== partNumber || typeof uploadedPart.etag !== "string") {
+              throw new Error("The upload service returned an invalid response for part " + partNumber + ".");
+            }
+            parts.push(uploadedPart);
+            $("uploadStatus").textContent = "Uploading APK (" + partNumber + "/" + partCount + " chunks, " + Math.round(end / file.size * 100) + "%)...";
+          }
+          $("uploadStatus").textContent = "Finalizing APK release...";
+          const completed = await uploadWorkerRequest(workerBaseUrl, "/complete", token, JSON.stringify({
+            sessionId: session.sessionId,
+            parts
+          }), "application/json");
+          downloadUrl = completed.downloadUrl;
+        } else {
+          $("uploadStatus").textContent = "Uploading APK (" + (file.size / 1048576).toFixed(1) + " MB)...";
+          await ghPut("apks/" + fileName, await fileToB64(file), "Add " + fileName);
+          downloadUrl = "apks/" + fileName;
+        }
+        if (!isHttps(downloadUrl) && !isLocalApk(downloadUrl)) throw new Error("The upload process did not return a valid APK download URL.");
         catalog.apps.unshift({
           id: slug + "-" + Date.now(), name, version,
           category: $("fCategory").value.trim() || "Tools",
           description: $("fDesc").value.trim(),
-          downloadUrl: "apks/" + fileName,
+          downloadUrl,
           ...(iconPath ? { icon: iconPath } : {})
         });
         $("uploadStatus").textContent = "Publishing catalog...";

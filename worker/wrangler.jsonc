@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "yobih-apk-uploader",
+  "main": "src/index.mjs",
+  "compatibility_date": "2026-12-21",
+  "r2_buckets": [
+    {
+      "binding": "APK_UPLOADS",
+      "bucket_name": "yobih-apk-staging"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}
