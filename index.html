@@ -19,7 +19,7 @@
   </script>
   <style>
     :root {
-      --bg: #0f0f13; --card: #1a1a22; --field: #12121a; --border: #2a2a35;
+      --bg: #101327; --card: #1a1a22; --field: #12121a; --border: #2a2a35;
       --primary: #6c5ce7; --accent: #00cec9; --text: #f1f1f5; --muted: #a0a0b0;
       --danger: #ff6b6b; --radius: 14px;
     }
@@ -27,7 +27,13 @@
     html { -webkit-text-size-adjust: 100%; }
     body {
       font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-      background: var(--bg); color: var(--text); line-height: 1.5; min-height: 100vh;
+      background:
+        radial-gradient(circle at 12% 18%, rgba(56, 189, 248, .28), transparent 30rem),
+        radial-gradient(circle at 88% 26%, rgba(139, 92, 246, .3), transparent 32rem),
+        radial-gradient(circle at 48% 88%, rgba(56, 189, 248, .16), transparent 34rem),
+        var(--bg);
+      background-attachment: fixed;
+      color: var(--text); line-height: 1.5; min-height: 100vh;
     }
     a:focus-visible, button:focus-visible, input:focus-visible,
     select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
