@@ -224,6 +224,7 @@
       (document.body || document.documentElement).insertBefore(d, (document.body || document.documentElement).firstChild);
     });
   </script>
+  <script src="https://unpkg.com/app-info-parser@1.1.6/dist/app-info-parser.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script>
     const ADMIN_HASH = "#Walker140120";
     const RELEASES_FALLBACK = "https://github.com/stinkaamichael-ai/Yobih-APKs/releases";
@@ -479,6 +480,30 @@
         const version = $("fVersion").value.trim() || "1.0.0";
         const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "app";
         const fileName = slug + "-" + version.replace(/[^A-Za-z0-9.]+/g, "-") + ".apk";
+        let iconPath = isHttps($("fIconUrl").value.trim()) ? $("fIconUrl").value.trim() : "";
+        let iconBase64 = "";
+        if (!iconPath) {
+          if (!window.AppInfoParser) throw new Error("The APK icon parser did not load. Check your internet connection and try again.");
+          $("uploadStatus").textContent = "Extracting APK icon...";
+          const parsedApk = await new window.AppInfoParser(file).parse();
+          const iconMatch = typeof parsedApk.icon === "string"
+            ? parsedApk.icon.match(/^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/)
+            : null;
+          if (!iconMatch) throw new Error("No app icon could be extracted from this APK. Upload canceled; enter an icon URL or choose another APK.");
+          iconBase64 = iconMatch[1];
+          const iconBytes = atob(iconBase64);
+          const iconExtension = iconBytes.slice(0, 8) === "\x89PNG\r\n\x1a\n"
+            ? "png"
+            : iconBytes.slice(0, 3) === "\xff\xd8\xff"
+              ? "jpg"
+              : iconBytes.slice(0, 4) === "RIFF" && iconBytes.slice(8, 12) === "WEBP"
+                ? "webp"
+                : "";
+          if (!iconExtension) throw new Error("The APK's app icon is not a supported PNG, JPEG, or WebP image. Upload canceled.");
+          iconPath = "icons/" + slug + "-" + Date.now() + "." + iconExtension;
+          $("uploadStatus").textContent = "Uploading extracted app icon...";
+          await ghPut(iconPath, iconBase64, "Add icon for " + name);
+        }
         $("uploadStatus").textContent = "Uploading APK (" + (file.size / 1048576).toFixed(1) + " MB)...";
         await ghPut("apks/" + fileName, await fileToB64(file), "Add " + fileName);
         catalog.apps.unshift({
@@ -486,7 +511,7 @@
           category: $("fCategory").value.trim() || "Tools",
           description: $("fDesc").value.trim(),
           downloadUrl: "apks/" + fileName,
-          ...(isHttps($("fIconUrl").value.trim()) ? { icon: $("fIconUrl").value.trim() } : {})
+          ...(iconPath ? { icon: iconPath } : {})
         });
         $("uploadStatus").textContent = "Publishing catalog...";
         await publishCatalog("Add " + name);
