@@ -6,7 +6,7 @@
   <meta name="google-site-verification" content="DmkOIJy9HtYpx-DsR0QcLX-JNgefke4m0yCilhTzL5U" />
   <meta name="description" content="Yobih APKs: download original and modded Android APKs from GitHub Releases." />
   <meta name="keywords" content="Yobih APKs, Android APKs, free apps, modded apps" />
-  <meta name="build" content="2026-12-18.10" />
+  <meta name="build" content="2026-12-22.1" />
   <meta name="theme-color" content="#0f0f13" />
   <title>Yobih APKs</title>
   <link rel="icon" type="image/png" href="./icons/yobih-icon.png" />
@@ -137,6 +137,7 @@
       <nav class="nav-links" aria-label="Main">
         <a href="#home" data-page="home" class="active">Home</a>
         <a href="#support" data-page="support">Support</a>
+        <a href="#feedback" data-page="feedback">Feedback</a>
       </nav>
     </div>
   </header>
@@ -161,6 +162,19 @@
       <div class="panel">
         <p class="subtitle" style="margin-bottom:0">Mobile Money / M-Pesa</p>
         <div class="phone" id="donationPhone">07XX XXX XXX</div>
+      </div>
+    </section>
+
+    <section id="feedback" class="page">
+      <h1>Feedback</h1>
+      <p class="subtitle">Have a suggestion, found an issue, or want to share your experience? Get in touch or join us on Telegram.</p>
+      <div class="panel">
+        <h2>Send us feedback</h2>
+        <p class="meta">Email your ideas, questions, or bug reports to qxelon@gmail.com.</p>
+        <div class="row">
+          <a class="btn btn-primary" href="mailto:qxelon@gmail.com?subject=Yobih%20APKs%20feedback">Email your feedback</a>
+          <a class="btn btn-outline" href="https://t.me/yobihmods" target="_blank" rel="noopener noreferrer">Join us on Telegram</a>
+        </div>
       </div>
     </section>
 
@@ -210,7 +224,7 @@
     </section>
   </main>
 
-  <footer>&copy; 2026 Yobih APKs &middot; build <span id="buildId">2026-12-18.10</span> &middot; script: <span id="jsState">not running</span></footer>
+  <footer>&copy; 2026 Yobih APKs &middot; build <span id="buildId">2026-12-22.1</span> &middot; script: <span id="jsState">not running</span></footer>
 
   <div class="sheet" id="sheet" role="dialog" aria-labelledby="sheetTitle">
     <div class="sheet-box">
@@ -289,7 +303,7 @@
     function route() {
       const h = location.hash;
       const isAdmin = h === ADMIN_HASH;
-      const page = isAdmin ? "admin" : (h === "#support" ? "support" : "home");
+      const page = isAdmin ? "admin" : (h === "#support" ? "support" : (h === "#feedback" ? "feedback" : "home"));
       document.querySelectorAll(".page").forEach((p) => {
         const on = p.id === page;
         p.classList.toggle("active", on);
