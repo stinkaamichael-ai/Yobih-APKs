@@ -1,5 +1,15 @@
 {
   "donationPhone": "0140120616",
   "popupApkUrl": "https://github.com/stinkaamichael-ai/Yobih-APKs/releases/download/yobih-app/Yobih-APKs.apk",
-  "apps": []
+  "apps": [
+    {
+      "id": "netflix-1797858494575",
+      "name": "Netflix",
+      "version": "1.0.0",
+      "category": "Entertainment",
+      "description": "Watch movies for free with premium features",
+      "downloadUrl": "https://github.com/stinkaamichael-ai/Yobih-APKs/releases/download/apk-netflix-1.0.0-1797858407050-028c147b/netflix-1.0.0-1797858407050-028c147b.apk",
+      "icon": "icons/netflix-1797858404420.png"
+    }
+  ]
 }
