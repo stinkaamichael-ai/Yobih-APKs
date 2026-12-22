@@ -1,5 +1,15 @@
 {
   "donationPhone": "0140120616",
   "popupApkUrl": "https://github.com/stinkaamichael-ai/Yobih-APKs/releases/download/yobih-app/Yobih-APKs.apk",
-  "apps": []
+  "apps": [
+    {
+      "id": "telegram-premium-1797928244470",
+      "name": "Telegram premium",
+      "version": "1.0.0",
+      "category": "Social",
+      "description": "Telegram premium",
+      "downloadUrl": "https://github.com/stinkaamichael-ai/Yobih-APKs/releases/download/apk-telegram-premium-1.0.0-1797928149784-a863634f/telegram-premium-1.0.0-1797928149784-a863634f.apk",
+      "icon": "icons/telegram-premium-1797928146917.png"
+    }
+  ]
 }
