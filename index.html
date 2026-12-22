@@ -69,8 +69,11 @@
     .chip:hover { color: var(--text); }
     .chip.on { border-color: var(--accent); color: var(--text); background: #16262a; }
 
-    .grid { display: grid; grid-template-columns: 1fr; gap: 1rem; }
+    .category-section { margin-bottom: 1.4rem; }
+    .category-heading { font-size: 1.15rem; margin-bottom: .65rem; }
+    .category-track { display: flex; gap: .9rem; overflow-x: auto; padding: .15rem .1rem .75rem; scroll-snap-type: x mandatory; scrollbar-width: thin; }
     .app-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.1rem; display: flex; flex-direction: column; gap: .7rem; }
+    .category-track .app-card { flex: 0 0 min(78vw, 260px); scroll-snap-align: start; }
     .app-head { display: flex; gap: .8rem; align-items: center; }
     .app-title { min-width: 0; }
     .app-icon { width: 52px; height: 52px; flex: none; border-radius: 12px; object-fit: cover; background: var(--field); }
@@ -90,7 +93,7 @@
     .field { margin-bottom: .9rem; }
     label { display: block; margin-bottom: .3rem; color: var(--muted); font-size: .9rem; }
     .phone { background: var(--field); border: 1px dashed var(--border); border-radius: 12px; padding: 1rem; margin-top: .8rem; font-size: 1.3rem; font-weight: 700; color: var(--accent); text-align: center; overflow-wrap: anywhere; }
-    .empty { grid-column: 1 / -1; text-align: center; padding: 2.5rem 1rem; background: var(--card); border: 1px dashed var(--border); border-radius: var(--radius); color: var(--muted); }
+    .empty { text-align: center; padding: 2.5rem 1rem; background: var(--card); border: 1px dashed var(--border); border-radius: var(--radius); color: var(--muted); }
     .row { display: flex; gap: .6rem; flex-wrap: wrap; margin-top: .8rem; }
     .row .btn { flex: 1 1 140px; }
     .item { display: flex; justify-content: space-between; align-items: center; gap: .8rem; padding: .6rem 0; border-bottom: 1px solid var(--border); }
@@ -117,12 +120,11 @@
     @media (min-width: 640px) {
       h1 { font-size: 1.9rem; }
       .controls { grid-template-columns: 1fr 220px; }
-      .grid { grid-template-columns: repeat(2, 1fr); }
+      .category-track .app-card { flex-basis: 260px; }
       .chips { flex-wrap: wrap; overflow: visible; }
       .row .btn { flex: 0 0 auto; }
     }
     @media (min-width: 960px) {
-      .grid { grid-template-columns: repeat(3, 1fr); }
       .sheet { left: auto; right: 1rem; bottom: 1rem; width: 400px; padding: 0; }
     }
   </style>
@@ -163,7 +165,7 @@
 
     <section id="admin" class="page" hidden>
       <h1>Admin</h1>
-      <p class="subtitle">First upload each APK as a GitHub Release asset, then paste its direct download URL below. Use <a href="https://github.com/stinkaamichael-ai/Yobih-APKs/releases/new" target="_blank" rel="noopener noreferrer">GitHub Releases</a> to upload the file (under 2 GiB per APK). Adding and publishing updates apps.json; removing an app here does not delete its release asset. This view is hidden by URL only and is not real security.</p>
+      <p class="subtitle">First upload each APK as a GitHub Release asset, then paste its direct download URL below. Use <a href="https://github.com/stinkaamichael-ai/Yobih-APKs/releases/new" target="_blank" rel="noopener noreferrer">GitHub Releases</a> to upload the file (under 2 GiB per APK). Removing an app publishes the catalog change immediately but does not delete its release asset. Adding a Release URL is a preview until you publish. This view is hidden by URL only and is not real security.</p>
 
       <div class="panel">
         <div class="field"><label for="fName">App name *</label><input id="fName" autocomplete="off" /></div>
@@ -351,7 +353,19 @@
         const hay = `${a.name || ""} ${a.description || ""} ${a.category || ""}`.toLowerCase();
         return (!activeCategory || a.category === activeCategory) && (!q || hay.includes(q));
       });
-      $("appsGrid").innerHTML = list.length ? list.map((a) => {
+      if (!list.length) {
+        $("appsGrid").innerHTML = '<div class="empty"><h3>No apps found</h3><p>Try a different search or category.</p></div>';
+        return;
+      }
+      const grouped = new Map();
+      list.forEach((app) => {
+        const category = app.category || "General";
+        if (!grouped.has(category)) grouped.set(category, []);
+        grouped.get(category).push(app);
+      });
+      $("appsGrid").innerHTML = [...grouped].map(([category, apps]) => `<section class="category-section" aria-label="${esc(category)} apps">
+        <h2 class="category-heading">${esc(category)}</h2>
+        <div class="category-track">${apps.map((a) => {
         const url = safeUrl(a.downloadUrl);
         const btn = url
           ? (isLocalApk(url)
@@ -364,7 +378,7 @@
           <p class="desc">${esc(a.description || "")}</p>
           ${btn}
         </article>`;
-      }).join("") : '<div class="empty"><h3>No apps found</h3><p>Try a different search or category.</p></div>';
+      }).join("")}</div></section>`).join("");
     }
     $("appsGrid").addEventListener("error", (e) => {
       const t = e.target;
@@ -396,7 +410,7 @@
       $("fPhone").value = catalog.donationPhone || "";
       $("fPopup").value = catalog.popupApkUrl || "";
       $("adminList").innerHTML = catalog.apps.length
-        ? catalog.apps.map((a, i) => `<div class="item"><span>${esc(a.name || "Untitled")} <small style="color:var(--muted)">v${esc(a.version || "")}</small></span><span class="btns"><button type="button" class="btn btn-outline btn-sm" data-icon="${i}">${a.icon ? "Change icon" : "Add icon"}</button><button type="button" class="btn btn-danger" data-del="${i}">Remove</button></span></div>`).join("")
+        ? catalog.apps.map((a, i) => `<div class="item"><span>${esc(a.name || "Untitled")} <small style="color:var(--muted)">v${esc(a.version || "")}</small></span><span class="btns"><button type="button" class="btn btn-outline btn-sm" data-icon="${i}"${catalogBusy ? " disabled" : ""}>${a.icon ? "Change icon" : "Add icon"}</button><button type="button" class="btn btn-danger" data-del="${i}"${catalogBusy ? " disabled" : ""}>Remove</button></span></div>`).join("")
         : '<p class="meta">No apps yet.</p>';
       updateJson();
     }
@@ -406,12 +420,31 @@
     }
     $("fPhone").addEventListener("input", updateJson);
     $("fPopup").addEventListener("input", updateJson);
-    $("adminList").addEventListener("click", (e) => {
+    let catalogBusy = false;
+    $("adminList").addEventListener("click", async (e) => {
+      if (catalogBusy) return;
       const ib = e.target.closest("[data-icon]");
       if (ib) { iconTarget = Number(ib.dataset.icon); $("iconPicker").value = ""; $("iconPicker").click(); return; }
       const b = e.target.closest("[data-del]"); if (!b) return;
-      catalog.apps.splice(Number(b.dataset.del), 1);
+      if (!needToken()) return;
+      const index = Number(b.dataset.del);
+      const [removed] = catalog.apps.splice(index, 1);
+      if (!removed) return;
+      $("formError").textContent = "";
+      setBusy(true);
       renderAdmin(); refreshAll();
+      try {
+        $("uploadStatus").textContent = "Publishing app removal...";
+        await publishCatalog("Remove " + (removed.name || "app"));
+        $("uploadStatus").textContent = "App removed from the catalog. The live site updates in about a minute.";
+      } catch (error) {
+        catalog.apps.splice(index, 0, removed);
+        renderAdmin(); refreshAll();
+        $("uploadStatus").textContent = "";
+        $("formError").textContent = "Could not remove app: " + error.message;
+      } finally {
+        setBusy(false);
+      }
     });
     $("addBtn").addEventListener("click", () => {
       const name = $("fName").value.trim();
@@ -484,7 +517,11 @@
       });
     }
     function textToB64(t) { return btoa(unescape(encodeURIComponent(t))); }
-    function setBusy(b) { ["uploadBtn", "addBtn", "publishBtn", "testBtn", "writeBtn"].forEach((id) => { $(id).disabled = b; }); }
+    function setBusy(b) {
+      catalogBusy = b;
+      ["uploadBtn", "addBtn", "publishBtn", "testBtn", "writeBtn"].forEach((id) => { $(id).disabled = b; });
+      document.querySelectorAll("#adminList button").forEach((button) => { button.disabled = b; });
+    }
     function needToken() {
       if (cleanToken()) return true;
       $("formError").textContent = "Paste your GitHub token first."; return false;
