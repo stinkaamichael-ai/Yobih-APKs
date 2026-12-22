@@ -131,22 +131,8 @@ jobs:
                 </application>
             </manifest>
             EOF_4
-            mkdir -p "$(dirname android/app/src/main/res/drawable/ic_launcher.xml)"
-            cat > android/app/src/main/res/drawable/ic_launcher.xml <<'EOF_5'
-            <?xml version="1.0" encoding="utf-8"?>
-            <vector xmlns:android="http://schemas.android.com/apk/res/android"
-                android:width="96dp"
-                android:height="96dp"
-                android:viewportWidth="96"
-                android:viewportHeight="96">
-                <path
-                    android:fillColor="#6C5CE7"
-                    android:pathData="M16,0 H80 A16,16 0 0 1 96,16 V80 A16,16 0 0 1 80,96 H16 A16,16 0 0 1 0,80 V16 A16,16 0 0 1 16,0 Z" />
-                <path
-                    android:fillColor="#FFFFFF"
-                    android:pathData="M44,22 H52 V48 H62 L48,64 L34,48 H44 Z M28,72 H68 V78 H28 Z" />
-            </vector>
-            EOF_5
+            mkdir -p android/app/src/main/res/drawable-nodpi
+            cp icons/yobih-icon.png android/app/src/main/res/drawable-nodpi/ic_launcher.png
             mkdir -p "$(dirname android/app/src/main/java/com/yobih/apks/MainActivity.java)"
             cat > android/app/src/main/java/com/yobih/apks/MainActivity.java <<'EOF_6'
             package com.yobih.apks;
@@ -600,4 +586,5 @@ jobs:
           name: Yobih APKs app
           body: Latest build of the Yobih APKs Android app.
           files: Yobih-APKs.apk
+          overwrite_files: true
           make_latest: false

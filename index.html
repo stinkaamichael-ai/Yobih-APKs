@@ -9,6 +9,7 @@
   <meta name="build" content="2026-12-18.10" />
   <meta name="theme-color" content="#0f0f13" />
   <title>Yobih APKs</title>
+  <link rel="icon" type="image/png" href="./icons/yobih-icon.png" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -45,7 +46,7 @@
     }
     .nav { max-width: 1100px; margin: 0 auto; padding: .7rem 1rem; display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
     .logo { display: flex; align-items: center; gap: .6rem; text-decoration: none; color: var(--text); font-weight: 700; font-size: 1.15rem; }
-    .badge { width: 38px; height: 38px; flex: none; border-radius: 11px; background: linear-gradient(135deg, #6c5ce7, #00cec9); display: flex; align-items: center; justify-content: center; font-weight: 800; color: #fff; }
+    .brand-icon { width: 38px; height: 38px; flex: none; border-radius: 11px; object-fit: cover; }
     .nav-links { display: flex; gap: .25rem; }
     .nav-links a { color: var(--muted); padding: .5rem .8rem; border-radius: 8px; text-decoration: none; font-size: .95rem; }
     .nav-links a:hover, .nav-links a.active { background: var(--card); color: var(--text); }
@@ -132,7 +133,7 @@
 <body>
   <header>
     <div class="nav">
-      <a href="#home" class="logo"><span class="badge">YA</span><span>Yobih APKs</span></a>
+      <a href="#home" class="logo"><img class="brand-icon" src="./icons/yobih-icon.png" alt="" /><span>Yobih APKs</span></a>
       <nav class="nav-links" aria-label="Main">
         <a href="#home" data-page="home" class="active">Home</a>
         <a href="#support" data-page="support">Support</a>
@@ -214,7 +215,7 @@
   <div class="sheet" id="sheet" role="dialog" aria-labelledby="sheetTitle">
     <div class="sheet-box">
       <div class="sheet-top">
-        <span class="badge">YA</span>
+        <img class="brand-icon" src="./icons/yobih-icon.png" alt="" />
         <div class="sheet-text"><strong id="sheetTitle">Get the Yobih APKs app</strong><span>Install it on Android for quicker access.</span></div>
         <button class="sheet-x" id="sheetClose" type="button" aria-label="Dismiss">&times;</button>
       </div>
