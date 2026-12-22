@@ -3,6 +3,15 @@
   "popupApkUrl": "https://github.com/stinkaamichael-ai/Yobih-APKs/releases/download/yobih-app/Yobih-APKs.apk",
   "apps": [
     {
+      "id": "netmirror-1797929253208",
+      "name": "Netmirror",
+      "version": "1.0.0",
+      "category": "Entertainment",
+      "description": "Netmirror premium",
+      "downloadUrl": "https://github.com/stinkaamichael-ai/Yobih-APKs/releases/download/apk-netmirror-1.0.0-1797929202380-9ea61c0b/netmirror-1.0.0-1797929202380-9ea61c0b.apk",
+      "icon": "icons/netmirror-1797929199925.png"
+    },
+    {
       "id": "telegram-premium-1797928244470",
       "name": "Telegram premium",
       "version": "1.0.0",
